@@ -260,19 +260,30 @@
                             para marcar el alojamiento.
                         </p>
 
-                        <div id="mapa-ubicacion"
+                        <div id="mapa-ubicacion" #mapaUbicacion
                             class="mapa-ubicacion"
                             aria-label="Mapa para seleccionar la ubicación">
                         </div>
 
                         <div class="mapa-acciones">
-                            <button type="button" class="btn btn-secundario">
+                            <button type="button" class="btn btn-secundario"
+                                (click)="usarMiUbicacion()">
                                 <i class="fa-solid fa-location-crosshairs"></i>
                                 Usar mi ubicación
                             </button>
                             <span class="coordenadas-ubicacion">
-                                Aún no seleccionada
+                                @if (coordenadas(); as punto) {
+                                    Latitud: {{ punto.latitud }} |
+                                    Longitud: {{ punto.longitud }}
+                                } @else {
+                                    Aún no seleccionada
+                                }
                             </span>
+                            @if (mensajeUbicacion()) {
+                                <span class="campo-error">
+                                    {{ mensajeUbicacion() }}
+                                </span>
+                            }
                         </div>
                     </div>
 
@@ -452,6 +463,12 @@
                 </div>
             }
 
+            @if (mensajeError()) {
+                <p class="campo-error" role="alert">
+                    {{ mensajeError() }}
+                </p>
+            }
+
             <!-- ACCIONES -->
             <div class="acciones-formulario">
                 @if (pasoActual > 1) {
@@ -471,7 +488,8 @@
                 }
 
                 @if (pasoActual === totalPasos) {
-                    <button type="submit" class="btn btn-principal">
+                    <button type="submit" class="btn btn-principal"
+                        [disabled]="enviando()">
                         <i class="fa-solid fa-check"></i>
                         Guardar y publicar
                     </button>

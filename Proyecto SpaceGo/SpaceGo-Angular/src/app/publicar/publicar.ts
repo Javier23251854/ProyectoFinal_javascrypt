@@ -1,5 +1,13 @@
 
-import { Component, inject } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  OnDestroy,
+  ViewChild,
+  inject,
+  signal
+} from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   FormBuilder,
   ReactiveFormsModule,
@@ -18,6 +26,35 @@ interface Departamento {
   provincias: Provincia[];
 }
 
+let leafletPendiente: Promise<any> | null = null;
+
+function cargarLeaflet(): Promise<any> {
+  const global = window as any;
+
+  if (global.L) {
+    return Promise.resolve(global.L);
+  }
+
+  leafletPendiente ??= new Promise((resolve, reject) => {
+    const estilos = document.createElement('link');
+    estilos.rel = 'stylesheet';
+    estilos.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+    document.head.appendChild(estilos);
+
+    const script = document.createElement('script');
+    script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+    script.onload = () => resolve(global.L);
+    script.onerror = () => {
+      leafletPendiente = null;
+      script.remove();
+      reject(new Error('No se pudo cargar Leaflet'));
+    };
+    document.head.appendChild(script);
+  });
+
+  return leafletPendiente;
+}
+
 @Component({
   selector: 'app-publicar',
   standalone: true,
@@ -25,7 +62,7 @@ interface Departamento {
   templateUrl: './publicar.html',
   styleUrl: './publicar.css'
 })
-export class Publicar {
+export class Publicar implements OnDestroy {
 
   private fb = inject(FormBuilder);
   private alojamientoService = inject(AlojamientoService);
@@ -33,6 +70,20 @@ export class Publicar {
   pasoActual = 1;
   totalPasos = 5;
   pasoMaximo = 1;
+
+  coordenadas = signal<{ latitud: number; longitud: number } | null>(null);
+  mensajeUbicacion = signal('');
+  mensajeError = signal('');
+  enviando = signal(false);
+
+  private leaflet: any = null;
+  private mapa: any = null;
+  private marcador: any = null;
+
+  private camposPorPaso: Record<number, string[]> = {
+    1: ['titulo', 'tipo', 'precio', 'descripcion', 'correo', 'telefono'],
+    2: ['departamento', 'provincia', 'distrito', 'referencia']
+  };
 
   formulario = this.fb.group({
     titulo: ['', [
@@ -351,6 +402,105 @@ export class Publicar {
     input.value = '';
   }
 
+  @ViewChild('mapaUbicacion')
+  set contenedorMapa(referencia: ElementRef<HTMLElement> | undefined) {
+    this.destruirMapa();
+
+    if (referencia) {
+      void this.iniciarMapa(referencia.nativeElement);
+    }
+  }
+
+  private async iniciarMapa(contenedor: HTMLElement): Promise<void> {
+    try {
+      const L = await cargarLeaflet();
+
+      if (!contenedor.isConnected) {
+        return;
+      }
+
+      const actual = this.coordenadas();
+
+      this.leaflet = L;
+      this.mapa = L.map(contenedor).setView(
+        actual ? [actual.latitud, actual.longitud] : [-12.0464, -77.0428],
+        actual ? 16 : 13
+      );
+
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19
+      }).addTo(this.mapa);
+
+      this.mapa.on('click', (evento: any) =>
+        this.marcarUbicacion(evento.latlng.lat, evento.latlng.lng)
+      );
+
+      if (actual) {
+        this.colocarMarcador(actual.latitud, actual.longitud);
+      }
+
+      setTimeout(() => this.mapa?.invalidateSize(), 0);
+    } catch {
+      this.mensajeUbicacion.set(
+        'No se pudo cargar el mapa. Revisa tu conexión a internet.'
+      );
+    }
+  }
+
+  private destruirMapa(): void {
+    this.mapa?.remove();
+    this.mapa = null;
+    this.marcador = null;
+  }
+
+  private colocarMarcador(latitud: number, longitud: number): void {
+    if (!this.mapa) {
+      return;
+    }
+
+    if (this.marcador) {
+      this.marcador.setLatLng([latitud, longitud]);
+    } else {
+      this.marcador = this.leaflet
+        .marker([latitud, longitud])
+        .addTo(this.mapa);
+    }
+  }
+
+  private marcarUbicacion(latitud: number, longitud: number): void {
+    const lat = Number(latitud.toFixed(6));
+    const lng = Number(longitud.toFixed(6));
+
+    this.coordenadas.set({ latitud: lat, longitud: lng });
+    this.mensajeUbicacion.set('');
+    this.colocarMarcador(lat, lng);
+  }
+
+  usarMiUbicacion(): void {
+    if (!navigator.geolocation) {
+      this.mensajeUbicacion.set(
+        'Tu navegador no permite obtener la ubicación. Márcala en el mapa.'
+      );
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        this.marcarUbicacion(coords.latitude, coords.longitude);
+        this.mapa?.setView([coords.latitude, coords.longitude], 16);
+      },
+      () => this.mensajeUbicacion.set(
+        'No se pudo obtener tu ubicación. Puedes marcarla haciendo clic en el mapa.'
+      ),
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
+
+  ngOnDestroy(): void {
+    this.destruirMapa();
+  }
+
   obtenerUbicacionCompleta(): string {
     const {
       departamento,
@@ -375,11 +525,27 @@ export class Publicar {
     this.pasoActual = paso;
   }
 
+  private pasoValido(paso: number): boolean {
+    const campos = this.camposPorPaso[paso] ?? [];
+
+    campos.forEach(campo => this.formulario.get(campo)?.markAsTouched());
+
+    return campos.every(campo => this.formulario.get(campo)?.valid);
+  }
+
   siguientePaso(): void {
     if (this.pasoActual >= this.totalPasos) {
       return;
     }
 
+    if (!this.pasoValido(this.pasoActual)) {
+      this.mensajeError.set(
+        'Completa los campos obligatorios para continuar.'
+      );
+      return;
+    }
+
+    this.mensajeError.set('');
     this.pasoActual++;
 
     if (this.pasoActual > this.pasoMaximo) {
@@ -398,12 +564,32 @@ export class Publicar {
   }
 
   guardarYPublicar(): void {
+    if (this.enviando()) {
+      return;
+    }
+
     if (this.formulario.invalid) {
       this.formulario.markAllAsTouched();
+
+      this.pasoActual =
+        [1, 2].find(paso => !this.pasoValido(paso)) ?? this.pasoActual;
+
+      this.mensajeError.set(
+        'Revisa los campos obligatorios antes de publicar.'
+      );
       return;
     }
 
     const datos = this.formulario.value;
+    const coordenadas = this.coordenadas();
+
+    this.enviando.set(true);
+    this.mensajeError.set('');
+
+    const fallar = (error: HttpErrorResponse, mensaje: string): void => {
+      this.enviando.set(false);
+      this.mensajeError.set(error.error?.mensaje ?? mensaje);
+    };
 
     // Primero se suben las fotografías.
     // Después se crea el alojamiento con sus direcciones.
@@ -430,37 +616,17 @@ export class Publicar {
         referencia: datos.referencia || '',
         caracteristicas: datos.caracteristicas || [],
 
+        ...coordenadas,
+
         fecha: new Date().toISOString().split('T')[0]
       };
 
       this.alojamientoService
         .crearAlojamiento(nuevoAlojamiento)
         .subscribe({
-
-          next: (respuesta) => {
-            console.log(
-              'Alojamiento publicado:',
-              respuesta
-            );
-
-            this.limpiarFormulario();
-
-            alert(
-              '¡Alojamiento publicado correctamente!'
-            );
-          },
-
-          error: (error) => {
-            console.error(
-              'Error al publicar alojamiento:',
-              error
-            );
-
-            alert(
-              'No se pudo publicar el alojamiento.'
-            );
-          }
-
+          next: () => window.location.assign('/administrar-publicaciones'),
+          error: (error: HttpErrorResponse) =>
+            fallar(error, 'No se pudo publicar el alojamiento.')
         });
     };
 
@@ -470,22 +636,9 @@ export class Publicar {
       this.alojamientoService
         .subirImagenes(this.fotosSeleccionadas)
         .subscribe({
-
-          next: (respuesta) => {
-            crearPublicacion(respuesta.imagenes);
-          },
-
-          error: (error) => {
-            console.error(
-              'Error al subir las fotografías:',
-              error
-            );
-
-            alert(
-              'No se pudieron subir las fotografías. El alojamiento no fue publicado.'
-            );
-          }
-
+          next: (respuesta) => crearPublicacion(respuesta.imagenes),
+          error: (error: HttpErrorResponse) =>
+            fallar(error, 'No se pudieron subir las fotografías.')
         });
 
     } else {
@@ -493,36 +646,5 @@ export class Publicar {
       // se conserva el logo como imagen predeterminada.
       crearPublicacion([]);
     }
-  }
-
-  private limpiarFormulario(): void {
-
-    this.formulario.reset({
-      titulo: '',
-      tipo: '',
-      precio: '',
-      descripcion: '',
-      correo: '',
-      telefono: '',
-      departamento: '',
-      provincia: '',
-      distrito: '',
-      referencia: '',
-      caracteristicas: [],
-      fotos: null
-    });
-
-    this.caracteristicasSeleccionadas.clear();
-    this.fotosSeleccionadas = [];
-    this.limpiarPrevisualizaciones();
-    this.departamentoSeleccionado = '';
-    this.provinciaSeleccionada = '';
-    this.distritoSeleccionado = '';
-
-    this.provinciasDisponibles = [];
-    this.distritosDisponibles = [];
-
-    this.pasoActual = 1;
-    this.pasoMaximo = 1;
   }
 }

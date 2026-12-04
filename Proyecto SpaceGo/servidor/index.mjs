@@ -24,6 +24,11 @@ const react = resolve(
   'SpaceGo-React/dist'
 );
 
+const nuxt = resolve(
+  raiz,
+  'Migracion_Tecnologias/Integrante_4_Comparar_Alojamientos_Nuxt/.output/public'
+);
+
 const uploads = resolve(
   raiz,
   'servidor/uploads'
@@ -33,7 +38,6 @@ const rutasReact = new Set([
   '/mi-perfil',
   '/administrar-publicaciones',
   '/centro-ayuda',
-  '/comparar-alojamientos',
   '/mis-solicitudes',
 ]);
 
@@ -144,6 +148,31 @@ export async function crearServidor({
         return;
       }
 
+      // Aplicación Nuxt de Comparar alojamientos.
+      if (ruta === '/comparar-alojamientos') {
+        res.writeHead(308, {
+          Location: '/comparar-alojamientos/',
+        }).end();
+
+        return;
+      }
+
+      if (ruta.startsWith('/comparar-alojamientos/')) {
+        const recurso = ruta.slice('/comparar-alojamientos/'.length);
+        const archivo = recurso || 'index.html';
+
+        if (servirArchivo(req, res, nuxt, archivo)) {
+          return;
+        }
+
+        if (!extname(archivo) && servirArchivo(req, res, nuxt, 'index.html')) {
+          return;
+        }
+
+        res.writeHead(404).end('Recurso de Comparar alojamientos no encontrado.');
+        return;
+      }
+
       // Recursos compilados de React.
       if (ruta.startsWith('/react-assets/')) {
         const encontrada = servirArchivo(
@@ -218,12 +247,12 @@ if (
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   if (
-    ![angular, react].every(
+    ![angular, react, nuxt].every(
       directorio => existsSync(resolve(directorio, 'index.html'))
     )
   ) {
     console.error(
-      'Compila Angular y React primero con npm run preparar.'
+      'Compila Angular, React y Nuxt primero con npm run preparar.'
     );
 
     process.exitCode = 1;

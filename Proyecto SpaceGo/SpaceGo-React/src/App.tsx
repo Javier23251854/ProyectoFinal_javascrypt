@@ -6,7 +6,6 @@ import SiteFooter from "./components/SiteFooter";
 import MiPerfil from "./pages/MiPerfil";
 import AdministrarPublicaciones from "./pages/AdministrarPublicaciones";
 import CentroAyuda from "./pages/CentroAyuda";
-import CompararAlojamientos from "./pages/CompararAlojamientos";
 import MisSolicitudes from "./pages/MisSolicitudes";
 import type { Usuario } from "./models/usuario";
 import { obtenerSesion } from "./services/usuarioService";
@@ -66,7 +65,6 @@ export default function App() {
             <Route path="/mi-perfil" element={<MiPerfil usuarioInicial={usuario} onActualizado={setUsuario} />} />
             <Route path="/administrar-publicaciones" element={<AdministrarPublicaciones />} />
             <Route path="/centro-ayuda" element={<CentroAyuda />} />
-            <Route path="/comparar-alojamientos" element={<CompararAlojamientos />} />
             <Route path="/mis-solicitudes" element={<MisSolicitudes />} />
             <Route path="*" element={<Navigate to="/mi-perfil" replace />} />
           </Routes>

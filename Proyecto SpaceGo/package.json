@@ -5,8 +5,9 @@
     "node": "^24.15.0 || >=26.0.0"
   },
   "scripts": {
-    "preparar": "npm ci --prefix SpaceGo-Angular && npm ci --prefix SpaceGo-React",
-    "build": "npm run build --prefix SpaceGo-Angular && npm run build --prefix SpaceGo-React",
+    "preparar-nuxt": "npm install --prefix Migracion_Tecnologias/Integrante_4_Comparar_Alojamientos_Nuxt",
+    "preparar": "npm ci --prefix SpaceGo-Angular && npm ci --prefix SpaceGo-React && npm run preparar-nuxt",
+    "build": "npm run build --prefix SpaceGo-Angular && npm run build --prefix SpaceGo-React && npm run generate --prefix Migracion_Tecnologias/Integrante_4_Comparar_Alojamientos_Nuxt",
     "prestart": "npm run build",
     "start": "node servidor/index.mjs",
     "test": "node --test servidor/api.test.mjs"
