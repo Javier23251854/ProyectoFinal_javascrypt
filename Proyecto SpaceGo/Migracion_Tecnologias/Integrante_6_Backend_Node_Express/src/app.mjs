@@ -13,10 +13,12 @@ const directorioProyecto = fileURLToPath(
   new URL('../', import.meta.url)
 );
 
+const raizSpaceGo = resolve(directorioProyecto, '../..');
+
 export async function crearApp({
-  archivoDatos = resolve(directorioProyecto, 'data/db.test.json'),
+  archivoDatos = resolve(raizSpaceGo, 'datos/db.json'),
   secure = false,
-  directorioUploads = resolve(directorioProyecto, 'uploads'),
+  directorioUploads = resolve(raizSpaceGo, 'servidor/uploads'),
 } = {}) {
   const almacen = await crearAlmacen({
     archivoDatos,
@@ -29,10 +31,28 @@ export async function crearApp({
 
   const app = express();
 
+  const directorioMiPerfil = resolve(
+    raizSpaceGo,
+    'Migracion_Tecnologias/Integrante_1_Mi_Perfil_Vue/dist'
+  );
+
   app.disable('x-powered-by');
 
   app.use('/health', healthRoutes);
   app.use('/api', crearApiRoutes(api, { secure }));
+
+  app.get('/mi-perfil', (req, res, next) => {
+    if (req.path === '/mi-perfil') {
+      return res.redirect(308, '/mi-perfil/');
+    }
+
+    next();
+  });
+
+  app.use(
+    '/mi-perfil',
+    express.static(directorioMiPerfil)
+  );
 
   app.use((req, res) => {
     res.status(404).json({

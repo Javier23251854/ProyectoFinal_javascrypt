@@ -207,3 +207,61 @@ test('Express consulta los alojamientos de la base de datos de prueba', async (t
   assert.equal(respuesta.status, 200);
   assert.deepEqual(contenido, []);
 });
+
+test('Express publica correctamente Mi perfil Vue', async (t) => {
+  const directorioTemporal = await mkdtemp(
+    join(tmpdir(), 'spacego-express-')
+  );
+
+  const archivoDatos = join(directorioTemporal, 'db.test.json');
+
+  await writeFile(
+    archivoDatos,
+    JSON.stringify({
+      usuarios: [],
+      alojamientos: [],
+      favoritos: [],
+      solicitudes: [],
+    })
+  );
+
+  const app = await crearApp({
+    archivoDatos,
+    directorioUploads: join(directorioTemporal, 'uploads'),
+  });
+
+  const servidor = app.listen(0, '127.0.0.1');
+
+  await new Promise((resolve) => servidor.once('listening', resolve));
+
+  const direccion = servidor.address();
+  const baseUrl = `http://127.0.0.1:${direccion.port}`;
+
+  t.after(async () => {
+    await new Promise((resolve, reject) => {
+      servidor.close((error) => {
+        if (error) reject(error);
+        else resolve();
+      });
+    });
+
+    await rm(directorioTemporal, {
+      recursive: true,
+      force: true,
+    });
+  });
+
+  const redireccion = await fetch(`${baseUrl}/mi-perfil`, {
+    redirect: 'manual',
+  });
+
+  assert.equal(redireccion.status, 308);
+  assert.equal(redireccion.headers.get('location'), '/mi-perfil/');
+
+  const respuesta = await fetch(`${baseUrl}/mi-perfil/`);
+  const contenido = await respuesta.text();
+
+  assert.equal(respuesta.status, 200);
+  assert.match(contenido, /Mi perfil \| SpaceGo/);
+  assert.match(contenido, /assets\/index-/);
+});

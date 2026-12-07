@@ -12,8 +12,13 @@ import ConfirmarEliminar from "../components/ConfirmarEliminar";
 import { estaActivo } from "../components/utilidades";
 
 import type { Alojamiento, CamposEditables } from "../models/alojamiento";
+import { subirImagenes } from "../services/alojamientoService";
 
 type FiltroEstado = "todas" | "activas" | "desactivadas";
+
+function mensajeError(error: unknown, mensaje: string): string {
+  return error instanceof Error ? error.message : mensaje;
+}
 
 function AdministrarPublicaciones() {
   const { notificar } = useNotificacion();
@@ -25,8 +30,7 @@ function AdministrarPublicaciones() {
     recargar,
     editar,
     cambiarEstado,
-    eliminar,
-    restaurar
+    eliminar
   } = usePublicaciones();
 
   const [busqueda, setBusqueda] = useState("");
@@ -39,13 +43,12 @@ function AdministrarPublicaciones() {
   const [ocupadoId, setOcupadoId] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [eliminando, setEliminando] = useState(false);
-  const [restaurando, setRestaurando] = useState(false);
 
   // Resumen
   const totalActivas = publicaciones.filter(estaActivo).length;
   const totalDesactivadas = publicaciones.length - totalActivas;
 
-  // Búsqueda + filtro por estado + orden por fecha (más recientes primero)
+  // Búsqueda + filtro por estado + orden por fecha
   const visibles = useMemo(() => {
     const texto = busqueda.trim().toLowerCase();
 
@@ -66,18 +69,27 @@ function AdministrarPublicaciones() {
   }, [publicaciones, busqueda, filtro]);
 
   // Guardar edición
-  const guardarEdicion = async (cambios: CamposEditables) => {
+  const guardarEdicion = async (cambios: CamposEditables, archivos: File[] = []) => {
     if (!editarPublicacion) return;
 
     setGuardando(true);
 
     try {
-      await editar(editarPublicacion.id, cambios);
+      const imagenesSubidas = archivos.length > 0
+        ? await subirImagenes(archivos)
+        : [];
+      await editar(editarPublicacion.id, {
+        ...cambios,
+        imagenes: [...cambios.imagenes, ...imagenesSubidas]
+      });
       setEditarPublicacion(null);
       notificar("Publicación actualizada correctamente.");
     } catch (e) {
       console.error(e);
-      notificar("No se pudo actualizar la publicación.", "error");
+      notificar(
+        mensajeError(e, "No se pudo actualizar la publicación."),
+        "error"
+      );
     } finally {
       setGuardando(false);
     }
@@ -94,7 +106,10 @@ function AdministrarPublicaciones() {
       notificar(nuevoEstado ? "Publicación activada." : "Publicación desactivada.");
     } catch (e) {
       console.error(e);
-      notificar("No se pudo cambiar el estado.", "error");
+      notificar(
+        mensajeError(e, "No se pudo cambiar el estado."),
+        "error"
+      );
     } finally {
       setOcupadoId(null);
     }
@@ -112,26 +127,12 @@ function AdministrarPublicaciones() {
       notificar("Publicación eliminada.");
     } catch (e) {
       console.error(e);
-      notificar("No se pudo eliminar la publicación.", "error");
+      notificar(
+        mensajeError(e, "No se pudo eliminar la publicación."),
+        "error"
+      );
     } finally {
       setEliminando(false);
-    }
-  };
-
-  // Datos de prueba: volver a los 13 alojamientos iniciales
-  const restaurarDatos = async () => {
-    setRestaurando(true);
-
-    try {
-      await restaurar();
-      setBusqueda("");
-      setFiltro("todas");
-      notificar("Datos de prueba restaurados.");
-    } catch (e) {
-      console.error(e);
-      notificar("No se pudieron restaurar los datos de prueba.", "error");
-    } finally {
-      setRestaurando(false);
     }
   };
 
@@ -199,15 +200,6 @@ function AdministrarPublicaciones() {
           <option value="activas">Activas</option>
           <option value="desactivadas">Desactivadas</option>
         </select>
-
-        <button
-          type="button"
-          className="admin-btn admin-btn-claro"
-          onClick={restaurarDatos}
-          disabled={restaurando}
-        >
-          {restaurando ? "Restaurando..." : "Restaurar datos de prueba"}
-        </button>
       </div>
 
       {visibles.length === 0 ? (

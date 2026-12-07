@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { alojamientosPrueba, type AlojamientoPrueba } from '../data/alojamientos'
+import type { AlojamientoPrueba } from '../data/alojamientos'
 
 useHead({
   title: 'Comparar alojamientos | SpaceGo',
   meta: [{ name: 'description', content: 'Compara precios, ubicaciones y características de alojamientos en SpaceGo.' }]
 })
 
+const alojamientos = ref<AlojamientoPrueba[]>([])
 const busqueda = ref('')
 const tipo = ref('todos')
 const orden = ref('relevancia')
@@ -14,17 +15,19 @@ const idsSeleccionados = ref<string[]>([])
 const mensaje = ref('')
 const verificandoSesion = ref(true)
 const modoIndependiente = ref(false)
+const cargandoAlojamientos = ref(true)
+const errorAlojamientos = ref('')
 const campoBusqueda = ref<HTMLInputElement | null>(null)
 
 const alojamientosSeleccionados = computed(() =>
   idsSeleccionados.value
-    .map(id => alojamientosPrueba.find(alojamiento => alojamiento.id === id))
+    .map(id => alojamientos.value.find(alojamiento => alojamiento.id === id))
     .filter((alojamiento): alojamiento is AlojamientoPrueba => Boolean(alojamiento))
 )
 
 const resultados = computed(() => {
   const termino = busqueda.value.trim().toLocaleLowerCase('es')
-  const filtrados = alojamientosPrueba.filter(alojamiento => {
+  const filtrados = alojamientos.value.filter(alojamiento => {
     const texto = [
       alojamiento.titulo,
       alojamiento.distrito,
@@ -32,25 +35,119 @@ const resultados = computed(() => {
       alojamiento.departamento,
       alojamiento.descripcion
     ].join(' ').toLocaleLowerCase('es')
+
     return texto.includes(termino) && (tipo.value === 'todos' || alojamiento.tipo === tipo.value)
   })
 
   if (orden.value === 'precio-menor') filtrados.sort((a, b) => a.precio - b.precio)
   if (orden.value === 'precio-mayor') filtrados.sort((a, b) => b.precio - a.precio)
   if (orden.value === 'recientes') filtrados.sort((a, b) => b.fecha.localeCompare(a.fecha))
+
   return filtrados
 })
 
+function normalizarAlojamiento(valor: unknown): AlojamientoPrueba {
+  const registro = valor && typeof valor === 'object'
+    ? valor as Record<string, unknown>
+    : {}
+
+  const imagenes = Array.isArray(registro.imagenes)
+    ? registro.imagenes.filter((imagen): imagen is string => typeof imagen === 'string')
+    : []
+
+  const servicios = Array.isArray(registro.incluye)
+    ? registro.incluye.filter((servicio): servicio is string => typeof servicio === 'string')
+    : []
+
+  const caracteristicas = Array.isArray(registro.caracteristicas)
+    ? registro.caracteristicas.filter((caracteristica): caracteristica is string => typeof caracteristica === 'string')
+    : []
+
+  return {
+    id: String(registro.id ?? ''),
+    titulo: String(registro.titulo ?? ''),
+    tipo: String(registro.tipo ?? ''),
+    precio: Number(registro.precio ?? 0),
+    departamento: String(registro.departamento ?? ''),
+    provincia: String(registro.provincia ?? ''),
+    distrito: String(registro.distrito ?? ''),
+    imagen: String(imagenes[0] ?? registro.imagen ?? ''),
+    descripcion: String(registro.descripcion ?? ''),
+    fecha: String(registro.fecha ?? ''),
+    servicios,
+    caracteristicas
+  }
+}
+
+function recuperarSeleccionGuardada() {
+  try {
+    const guardada = sessionStorage.getItem('spacego-comparacion-nuxt')
+
+    if (guardada) {
+      const ids: unknown = JSON.parse(guardada)
+
+      if (Array.isArray(ids)) {
+        idsSeleccionados.value = ids
+          .filter((id): id is string =>
+            typeof id === 'string' &&
+            alojamientos.value.some(alojamiento => alojamiento.id === id)
+          )
+          .slice(0, 3)
+      }
+    }
+  } catch {
+    idsSeleccionados.value = []
+  }
+}
+
+async function cargarAlojamientos() {
+  cargandoAlojamientos.value = true
+  errorAlojamientos.value = ''
+
+  try {
+    const respuesta = await fetch('/api/alojamientos', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    })
+
+    if (!respuesta.ok) {
+      throw new Error(`No se pudieron cargar los alojamientos. Error HTTP ${respuesta.status}.`)
+    }
+
+    const datos: unknown = await respuesta.json()
+
+    if (!Array.isArray(datos)) {
+      throw new Error('El servidor devolvió una respuesta de alojamientos no válida.')
+    }
+
+    alojamientos.value = datos
+      .map(normalizarAlojamiento)
+      .filter(alojamiento => alojamiento.id.length > 0)
+
+    recuperarSeleccionGuardada()
+  } catch (error) {
+    errorAlojamientos.value = error instanceof Error
+      ? error.message
+      : 'Ocurrió un error al cargar los alojamientos.'
+  } finally {
+    cargandoAlojamientos.value = false
+  }
+}
+
 function alternarAlojamiento(alojamiento: AlojamientoPrueba) {
   const id = alojamiento.id
+
   if (idsSeleccionados.value.includes(id)) {
     quitarAlojamiento(id)
     return
   }
+
   if (idsSeleccionados.value.length >= 3) {
     mensaje.value = 'Puedes comparar hasta 3 alojamientos a la vez.'
     return
   }
+
   idsSeleccionados.value = [...idsSeleccionados.value, id]
   mensaje.value = ''
 }
@@ -74,23 +171,13 @@ function limpiarFiltros() {
 
 onMounted(async () => {
   try {
-    const guardada = sessionStorage.getItem('spacego-comparacion-nuxt')
-    if (guardada) {
-      const ids = JSON.parse(guardada)
-      if (Array.isArray(ids)) {
-        idsSeleccionados.value = ids
-          .filter((id): id is string => typeof id === 'string' && alojamientosPrueba.some(item => item.id === id))
-          .slice(0, 3)
-      }
-    }
-  } catch {
-    idsSeleccionados.value = []
-  }
+    const respuesta = await fetch('/api/auth/sesion', {
+      credentials: 'same-origin'
+    })
 
-  try {
-    const respuesta = await fetch('/api/auth/sesion', { credentials: 'same-origin' })
     if (respuesta.ok) {
       const sesion = await respuesta.json() as { usuario: unknown | null }
+
       if (!sesion.usuario) {
         window.location.replace('/login?volver=' + encodeURIComponent('/comparar-alojamientos'))
         return
@@ -103,10 +190,13 @@ onMounted(async () => {
   } finally {
     verificandoSesion.value = false
   }
+
+  await cargarAlojamientos()
 })
 
 watch(idsSeleccionados, seleccion => {
   if (!import.meta.client) return
+
   try {
     sessionStorage.setItem('spacego-comparacion-nuxt', JSON.stringify(seleccion))
   } catch {
@@ -221,7 +311,18 @@ watch(idsSeleccionados, seleccion => {
               <span class="comparar-total">{{ resultados.length }} {{ resultados.length === 1 ? 'resultado' : 'resultados' }}</span>
             </div>
 
-            <div v-if="resultados.length" class="comparar-grid">
+            <div v-if="cargandoAlojamientos" class="estado-comparar" role="status">
+              <i class="fa-solid fa-spinner fa-spin"></i> Cargando alojamientos...
+            </div>
+
+            <div v-else-if="errorAlojamientos" class="comparar-vacio" role="alert">
+              <i class="fa-solid fa-triangle-exclamation"></i>
+              <h3>No se pudieron cargar los alojamientos</h3>
+              <p>{{ errorAlojamientos }}</p>
+              <button type="button" @click="cargarAlojamientos">Reintentar</button>
+            </div>
+
+            <div v-else-if="resultados.length" class="comparar-grid">
               <TarjetaAlojamiento
                 v-for="alojamiento in resultados"
                 :key="alojamiento.id"
