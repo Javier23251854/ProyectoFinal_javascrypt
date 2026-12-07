@@ -4,7 +4,8 @@
     {
       "label": "Iniciar SpaceGo",
       "type": "shell",
-      "command": "npm start",
+      "command": "npm.cmd",
+      "args": ["start"],
       "isBackground": true,
       "problemMatcher": [],
       "runOptions": {
