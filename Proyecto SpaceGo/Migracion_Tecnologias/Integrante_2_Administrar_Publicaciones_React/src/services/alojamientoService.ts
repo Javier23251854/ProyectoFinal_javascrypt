@@ -1,75 +1,143 @@
-import { DATOS_PRUEBA } from "../data/datosPrueba";
 import type { Alojamiento } from "../models/alojamiento";
 
-/*
-  Servicio de publicaciones con DATOS DE PRUEBA.
+const API = "/api/alojamientos";
 
-  Imita al servicio original (que usaba Axios contra /api/alojamientos/mios),
-  pero guarda los datos en el navegador (localStorage). Así la página funciona
-  sola, sin el backend compartido, y los cambios sobreviven a recargar la página.
+async function solicitar<T>(
+  ruta: string,
+  opciones: RequestInit = {}
+): Promise<T> {
+  const respuesta = await fetch(`${API}${ruta}`, {
+    ...opciones,
+    credentials: "same-origin",
+    headers: {
+      Accept: "application/json",
+      ...(opciones.body ? { "Content-Type": "application/json" } : {}),
+      ...opciones.headers
+    }
+  });
 
-  Para conectar el backend real solo habría que reemplazar el cuerpo de estas
-  cuatro funciones por llamadas HTTP; el resto de la aplicación no cambia.
-*/
+  if (!respuesta.ok) {
+    let mensaje = "No se pudo completar la operación.";
 
-const CLAVE = "spacego-admin-publicaciones";
-const LATENCIA_MS = 350;
+    try {
+      const error = await respuesta.json();
+      mensaje = error.mensaje || mensaje;
+    } catch {
+      // Se conserva el mensaje general si la respuesta no contiene JSON.
+    }
 
-const clonar = <T,>(valor: T): T => structuredClone(valor);
-const esperar = () => new Promise<void>((r) => setTimeout(r, LATENCIA_MS));
+    if (respuesta.status === 401) {
+      mensaje = "Debes iniciar sesión para administrar tus publicaciones.";
+    }
 
-function leer(): Alojamiento[] {
-  try {
-    const texto = localStorage.getItem(CLAVE);
-    if (texto) return JSON.parse(texto) as Alojamiento[];
-  } catch {
-    // Si el almacenamiento falla o está corrupto, se vuelve a los datos de prueba
+    throw new Error(mensaje);
   }
-  return clonar(DATOS_PRUEBA);
+
+  if (respuesta.status === 204) {
+    return undefined as T;
+  }
+
+  return respuesta.json() as Promise<T>;
 }
 
-function guardar(datos: Alojamiento[]) {
-  try {
-    localStorage.setItem(CLAVE, JSON.stringify(datos));
-  } catch {
-    // Sin almacenamiento disponible: los cambios duran solo mientras la página esté abierta
-  }
+function normalizarAlojamiento(
+  registro: Record<string, unknown>
+): Alojamiento {
+  const imagenOriginal = typeof registro.imagen === "string"
+    ? registro.imagen
+    : "";
+
+  const imagenes = Array.isArray(registro.imagenes)
+    ? registro.imagenes.filter(
+        (imagen): imagen is string => typeof imagen === "string"
+      )
+    : imagenOriginal
+      ? [imagenOriginal]
+      : [];
+
+  return {
+    id: String(registro.id ?? ""),
+    titulo: String(registro.titulo ?? ""),
+    tipo: String(registro.tipo ?? ""),
+    precio: Number(registro.precio ?? 0),
+    departamento: String(registro.departamento ?? ""),
+    provincia: String(registro.provincia ?? ""),
+    distrito: String(registro.distrito ?? ""),
+    imagen: imagenes[0] ?? imagenOriginal,
+    imagenes,
+    descripcion: String(registro.descripcion ?? ""),
+    fecha: String(registro.fecha ?? ""),
+    activo: registro.activo !== false
+  };
 }
 
 export const listarAlojamientos = async (): Promise<Alojamiento[]> => {
-  await esperar();
-  return clonar(leer());
+  const datos = await solicitar<Record<string, unknown>[]>("/mios");
+  return datos.map(normalizarAlojamiento);
 };
 
 export const actualizarAlojamiento = async (
   id: string,
   cambios: Partial<Alojamiento>
 ): Promise<Alojamiento> => {
-  await esperar();
-  const datos = leer();
-  const indice = datos.findIndex((a) => a.id === id);
-  if (indice === -1) throw new Error("La publicación no existe.");
+  const datos = {
+    ...cambios,
+    ...(cambios.imagenes
+      ? { imagen: cambios.imagenes[0] ?? "" }
+      : {})
+  };
 
-  const actualizado: Alojamiento = { ...datos[indice], ...cambios };
-  // La imagen principal siempre es la primera de la galería
-  if (actualizado.imagenes.length > 0) actualizado.imagen = actualizado.imagenes[0];
+  const actualizado = await solicitar<Record<string, unknown>>(
+    `/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(datos)
+    }
+  );
 
-  datos[indice] = actualizado;
-  guardar(datos);
-  return clonar(actualizado);
+  return normalizarAlojamiento(actualizado);
 };
 
 export const eliminarAlojamiento = async (id: string): Promise<void> => {
-  await esperar();
-  const datos = leer();
-  if (!datos.some((a) => a.id === id)) throw new Error("La publicación no existe.");
-  guardar(datos.filter((a) => a.id !== id));
+  await solicitar<void>(`/${encodeURIComponent(id)}`, {
+    method: "DELETE"
+  });
 };
 
-// Vuelve a dejar los datos de prueba originales
-export const restaurarDatosPrueba = async (): Promise<Alojamiento[]> => {
-  await esperar();
-  const datos = clonar(DATOS_PRUEBA);
-  guardar(datos);
-  return clonar(datos);
+export const subirImagenes = async (archivos: File[]): Promise<string[]> => {
+  const formulario = new FormData();
+
+  archivos.forEach((archivo) => formulario.append("imagenes", archivo));
+
+  const respuesta = await fetch(`${API}/imagenes`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+    body: formulario
+  });
+
+  if (!respuesta.ok) {
+    let mensaje = "No se pudieron subir las imágenes.";
+
+    try {
+      const error = await respuesta.json();
+      mensaje = error.mensaje || mensaje;
+    } catch {
+      // Mantener el mensaje general.
+    }
+
+    if (respuesta.status === 401) {
+      mensaje = "Debes iniciar sesión para administrar tus publicaciones.";
+    }
+
+    throw new Error(mensaje);
+  }
+
+  const resultado = await respuesta.json() as { imagenes?: string[] };
+
+  if (!Array.isArray(resultado.imagenes)) {
+    throw new Error("El servidor no devolvió las imágenes correctamente.");
+  }
+
+  return resultado.imagenes;
 };

@@ -1,23 +1,25 @@
-import { correoOcupadoDePrueba, perfilPrueba } from '../data/perfilPrueba.js'
+export async function obtenerPerfil() {
+  const respuesta = await fetch('/api/auth/sesion', {
+    credentials: 'same-origin',
+  });
 
-const clavePerfil = 'spacego:mi-perfil:demo:v1'
+  const datos = await respuesta.json();
 
-export function obtenerPerfil() {
-  try {
-    const guardado = JSON.parse(localStorage.getItem(clavePerfil))
-
-    if (guardado?.id === perfilPrueba.id &&
-        typeof guardado.nombre === 'string' &&
-        typeof guardado.correo === 'string' &&
-        typeof guardado.telefono === 'string' &&
-        typeof guardado.distrito === 'string') {
-      return guardado
-    }
-  } catch {
-    // Los datos de prueba permiten abrir la página si falla la lectura.
+  if (!respuesta.ok) {
+    throw new Error(datos.mensaje || 'No se pudo consultar la sesión.');
   }
 
-  return { ...perfilPrueba }
+  if (!datos.usuario) {
+    return null;
+  }
+
+  return {
+    id: datos.usuario.id,
+    nombre: datos.usuario.name,
+    correo: datos.usuario.email,
+    telefono: datos.usuario.telefono || '',
+    distrito: datos.usuario.distrito || '',
+  };
 }
 
 export function validarPerfil(borrador) {
@@ -27,27 +29,58 @@ export function validarPerfil(borrador) {
     correo: borrador.correo.trim().toLowerCase(),
     telefono: borrador.telefono.trim(),
     distrito: borrador.distrito.trim(),
-  }
-  const errores = {}
+  };
+
+  const errores = {};
 
   if (perfil.nombre.length < 3 || perfil.nombre.length > 120) {
-    errores.nombre = 'Ingresa un nombre de 3 a 120 caracteres.'
-  }
-  if (perfil.correo.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(perfil.correo)) {
-    errores.correo = 'Ingresa un correo electrónico válido.'
-  } else if (perfil.correo === correoOcupadoDePrueba) {
-    errores.correo = 'Este correo ya está registrado.'
-  }
-  if (perfil.telefono && !/^[0-9]{9}$/.test(perfil.telefono)) {
-    errores.telefono = 'El teléfono debe tener 9 dígitos.'
-  }
-  if (perfil.distrito.length > 120) {
-    errores.distrito = 'El distrito puede tener hasta 120 caracteres.'
+    errores.nombre = 'Ingresa un nombre de 3 a 120 caracteres.';
   }
 
-  return { perfil, errores }
+  if (
+    perfil.correo.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(perfil.correo)
+  ) {
+    errores.correo = 'Ingresa un correo electrónico válido.';
+  }
+
+  if (perfil.telefono && !/^[0-9]{9}$/.test(perfil.telefono)) {
+    errores.telefono = 'El teléfono debe tener 9 dígitos.';
+  }
+
+  if (perfil.distrito.length > 120) {
+    errores.distrito = 'El distrito puede tener hasta 120 caracteres.';
+  }
+
+  return { perfil, errores };
 }
 
-export function guardarPerfil(perfil) {
-  localStorage.setItem(clavePerfil, JSON.stringify(perfil))
+export async function guardarPerfil(perfil) {
+  const respuesta = await fetch('/api/auth/perfil', {
+    method: 'PATCH',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      name: perfil.nombre,
+      email: perfil.correo,
+      telefono: perfil.telefono,
+      distrito: perfil.distrito,
+    }),
+  });
+
+  const datos = await respuesta.json();
+
+  if (!respuesta.ok) {
+    throw new Error(datos.mensaje || 'No se pudo actualizar el perfil.');
+  }
+
+  return {
+    id: datos.id,
+    nombre: datos.name,
+    correo: datos.email,
+    telefono: datos.telefono || '',
+    distrito: datos.distrito || '',
+  };
 }

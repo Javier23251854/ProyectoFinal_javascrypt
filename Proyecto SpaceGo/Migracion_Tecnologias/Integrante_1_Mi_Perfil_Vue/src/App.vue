@@ -1,16 +1,43 @@
 <script setup>
-import { nextTick, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import logo from './assets/logo-spacego.webp'
 import PerfilFormulario from './components/PerfilFormulario.vue'
-import { guardarPerfil, obtenerPerfil, validarPerfil } from './services/perfilService.js'
+import {
+  guardarPerfil,
+  obtenerPerfil,
+  validarPerfil,
+} from './services/perfilService.js'
 
-const perfil = ref(obtenerPerfil())
-const borrador = ref({ ...perfil.value })
+const perfil = ref(null)
+const borrador = ref({})
 const editando = ref(false)
 const errores = ref({})
 const mensaje = ref('')
 const errorDeGuardado = ref('')
 const formulario = ref(null)
+const cargando = ref(true)
+
+async function cargarPerfil() {
+  cargando.value = true
+  errorDeGuardado.value = ''
+
+  try {
+    perfil.value = await obtenerPerfil()
+
+    if (!perfil.value) {
+      errorDeGuardado.value = 'Debes iniciar sesión para consultar tu perfil.'
+      return
+    }
+
+    borrador.value = { ...perfil.value }
+  } catch (error) {
+    errorDeGuardado.value = error.message || 'No se pudo cargar tu perfil.'
+  } finally {
+    cargando.value = false
+  }
+}
+
+onMounted(cargarPerfil)
 
 async function editar() {
   borrador.value = { ...perfil.value }
@@ -26,7 +53,7 @@ async function terminarEdicion() {
   errores.value = {}
   errorDeGuardado.value = ''
   await nextTick()
-  formulario.value.enfocarEditar()
+  formulario.value?.enfocarEditar()
 }
 
 function cancelar() {
@@ -42,6 +69,7 @@ async function guardar() {
   errores.value = resultado.errores
 
   const primerCampoInvalido = Object.keys(errores.value)[0]
+
   if (primerCampoInvalido) {
     await nextTick()
     formulario.value.enfocarCampo(primerCampoInvalido)
@@ -49,15 +77,12 @@ async function guardar() {
   }
 
   try {
-    guardarPerfil(resultado.perfil)
-  } catch {
-    errorDeGuardado.value = 'No se pudieron guardar los cambios en este navegador.'
-    return
+    perfil.value = await guardarPerfil(resultado.perfil)
+    mensaje.value = 'Perfil actualizado correctamente.'
+    await terminarEdicion()
+  } catch (error) {
+    errorDeGuardado.value = error.message || 'No se pudieron guardar los cambios.'
   }
-
-  perfil.value = resultado.perfil
-  mensaje.value = 'Perfil actualizado correctamente.'
-  await terminarEdicion()
 }
 </script>
 
@@ -75,22 +100,34 @@ async function guardar() {
       <p>Administra tu información personal en SpaceGo.</p>
     </header>
 
-    <div role="status">
-      <p v-if="mensaje" class="mensaje-perfil">{{ mensaje }}</p>
-    </div>
-    <div role="alert">
-      <p v-if="errorDeGuardado" class="mensaje-perfil mensaje-error">{{ errorDeGuardado }}</p>
-    </div>
+    <p v-if="cargando" role="status">Cargando perfil...</p>
 
-    <PerfilFormulario
-      ref="formulario"
-      v-model="borrador"
-      :editando="editando"
-      :errores="errores"
-      @editar="editar"
-      @guardar="guardar"
-      @cancelar="cancelar"
-    />
+    <div v-else>
+      <div role="status">
+        <p v-if="mensaje" class="mensaje-perfil">{{ mensaje }}</p>
+      </div>
+
+      <div role="alert">
+        <p v-if="errorDeGuardado" class="mensaje-perfil mensaje-error">
+          {{ errorDeGuardado }}
+        </p>
+      </div>
+
+      <PerfilFormulario
+        v-if="perfil"
+        ref="formulario"
+        v-model="borrador"
+        :editando="editando"
+        :errores="errores"
+        @editar="editar"
+        @guardar="guardar"
+        @cancelar="cancelar"
+      />
+
+      <button v-if="!perfil && !cargando" type="button" @click="cargarPerfil">
+        Volver a intentar
+      </button>
+    </div>
   </main>
 
   <footer class="sitio-footer">

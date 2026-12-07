@@ -7,14 +7,14 @@ import { TIPOS, usarImagenPorDefecto } from "./utilidades";
 interface FormularioPublicacionProps {
   publicacion: Alojamiento;
   guardando: boolean;
-  onGuardar: (cambios: CamposEditables) => void;
+  onGuardar: (cambios: CamposEditables, archivos: File[]) => void;
   onCancelar: () => void;
 }
 
 type Errores = Partial<Record<keyof CamposEditables, string>>;
 
 // Validaciones del formulario
-const validar = (datos: CamposEditables): Errores => {
+const validar = (datos: CamposEditables, archivos: File[] = []): Errores => {
   const errores: Errores = {};
 
   if (datos.titulo.trim().length < 5) {
@@ -32,7 +32,7 @@ const validar = (datos: CamposEditables): Errores => {
   if (datos.descripcion.trim().length < 10) {
     errores.descripcion = "La descripción debe tener al menos 10 caracteres.";
   }
-  if (datos.imagenes.length === 0) {
+  if (datos.imagenes.length + archivos.length === 0) {
     errores.imagenes = "La publicación debe conservar al menos una imagen.";
   }
 
@@ -56,6 +56,7 @@ function FormularioPublicacion({
     imagenes: publicacion.imagenes
   });
   const [errores, setErrores] = useState<Errores>({});
+  const [archivosNuevos, setArchivosNuevos] = useState<File[]>([]);
   const tituloRef = useRef<HTMLInputElement>(null);
 
   // Enfocar el título al abrir el formulario (useRef)
@@ -86,10 +87,28 @@ function FormularioPublicacion({
     setErrores((previos) => ({ ...previos, imagenes: undefined }));
   };
 
+  const seleccionarImagenes = (e: ChangeEvent<HTMLInputElement>) => {
+    const seleccionados = Array.from(e.target.files ?? []);
+    const disponibles = 3 - datos.imagenes.length;
+    const nuevos = seleccionados;
+
+    setArchivosNuevos(nuevos);
+    setErrores((previos) => ({
+      ...previos,
+      imagenes: seleccionados.length > disponibles
+        ? "Solo puedes tener un máximo de 3 imágenes."
+        : undefined
+    }));
+    e.target.value = "";
+  };
+
   const enviar = (e: FormEvent) => {
     e.preventDefault();
 
-    const nuevosErrores = validar(datos);
+    const nuevosErrores = validar(datos, archivosNuevos);
+    if (datos.imagenes.length + archivosNuevos.length > 3) {
+      nuevosErrores.imagenes = "Solo puedes tener un máximo de 3 imágenes.";
+    }
     setErrores(nuevosErrores);
 
     if (Object.keys(nuevosErrores).length > 0) return;
@@ -101,7 +120,7 @@ function FormularioPublicacion({
       provincia: datos.provincia.trim(),
       distrito: datos.distrito.trim(),
       descripcion: datos.descripcion.trim()
-    });
+    }, archivosNuevos);
   };
 
   return (
@@ -212,6 +231,20 @@ function FormularioPublicacion({
             ))}
           </ul>
           {errores.imagenes && <span className="admin-error">{errores.imagenes}</span>}
+          <label htmlFor="nuevas-imagenes">Agregar imágenes (máximo 3 en total)</label>
+          <input
+            id="nuevas-imagenes"
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/avif"
+            multiple
+            disabled={guardando || datos.imagenes.length + archivosNuevos.length >= 3}
+            onChange={seleccionarImagenes}
+          />
+          {archivosNuevos.length > 0 && (
+            <span className="admin-etiqueta">
+              {archivosNuevos.length} imagen(es) nueva(s) seleccionada(s)
+            </span>
+          )}
         </div>
 
         <div className="admin-modal-pie">

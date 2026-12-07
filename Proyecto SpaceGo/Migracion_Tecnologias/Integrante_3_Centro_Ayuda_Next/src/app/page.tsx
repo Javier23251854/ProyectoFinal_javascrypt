@@ -11,15 +11,6 @@ type Pregunta = {
   respuesta: string;
 };
 
-type SolicitudPrueba = {
-  id: string;
-  nombre: string;
-  correo: string;
-  categoria: string;
-  mensaje: string;
-  estado: "Pendiente" | "En revisión" | "Resuelta";
-};
-
 const preguntas: Pregunta[] = [
   {
     id: 1,
@@ -87,27 +78,6 @@ const categorias = [
   "Publicaciones",
 ];
 
-const datosPruebaIniciales: SolicitudPrueba[] = [
-  {
-    id: "SOL-201",
-    nombre: "Lucía Paredes",
-    correo: "lucia.paredes@spacego.test",
-    categoria: "Problema con una solicitud",
-    mensaje:
-      "Envié una solicitud de alquiler hace dos días y sigue figurando como pendiente.",
-    estado: "En revisión",
-  },
-  {
-    id: "SOL-202",
-    nombre: "Carlos Mendoza",
-    correo: "carlos.mendoza@spacego.test",
-    categoria: "Problema con una publicación",
-    mensaje:
-      "Necesito actualizar el precio mensual y las fotos de mi alojamiento publicado.",
-    estado: "Pendiente",
-  },
-];
-
 export default function CentroAyudaPage() {
   const [busqueda, setBusqueda] = useState("");
   const [categoria, setCategoria] = useState("Todas");
@@ -121,9 +91,6 @@ export default function CentroAyudaPage() {
   const [error, setError] = useState("");
   const [confirmacion, setConfirmacion] = useState("");
   const [enviando, setEnviando] = useState(false);
-  const [solicitudesPrueba, setSolicitudesPrueba] = useState<SolicitudPrueba[]>(
-    datosPruebaIniciales
-  );
 
   const preguntasFiltradas = useMemo(() => {
     const termino = busqueda.trim().toLowerCase();
@@ -144,7 +111,6 @@ export default function CentroAyudaPage() {
 
   async function enviarConsulta(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
     setError("");
     setConfirmacion("");
 
@@ -153,9 +119,7 @@ export default function CentroAyudaPage() {
       return;
     }
 
-    const correoValido = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo);
-
-    if (!correoValido) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) {
       setError("Ingresa un correo electrónico válido.");
       return;
     }
@@ -167,60 +131,42 @@ export default function CentroAyudaPage() {
 
     setEnviando(true);
 
-    const payload = {
-      tipo: "ayuda",
-      nombre: nombre.trim(),
-      correo: correo.trim(),
-      categoria: tipoConsulta,
-      mensaje: mensaje.trim(),
-    };
-
     try {
       const res = await fetch("/api/solicitudes", {
         method: "POST",
+        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          tipo: "ayuda",
+          nombre: nombre.trim(),
+          correo: correo.trim(),
+          categoria: tipoConsulta,
+          mensaje: mensaje.trim(),
+        }),
       });
 
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        if (res.status === 401) {
-          setError(
-            "Debes iniciar sesión para enviar una consulta y verla en Mis solicitudes."
-          );
-          return;
-        }
         setError(
-          data?.mensaje ||
-            "No se pudo registrar tu consulta. Inténtalo nuevamente."
+          res.status === 401
+            ? "Debes iniciar sesión para enviar una consulta y verla en Mis solicitudes."
+            : data?.mensaje || "No se pudo registrar tu consulta. Inténtalo nuevamente."
         );
         return;
       }
+
+      setNombre("");
+      setCorreo("");
+      setTipoConsulta("Problema con mi cuenta");
+      setMensaje("");
+      setConfirmacion(
+        "¡Consulta registrada correctamente! Ya puedes verla en Mis solicitudes."
+      );
     } catch {
-      // Si el backend /api/solicitudes no está activo en entorno local de pruebas,
-      // se registra en el listado de datos de prueba para validar el formulario.
+      setError("No se pudo conectar con el servidor. Inténtalo nuevamente.");
     } finally {
       setEnviando(false);
     }
-
-    const nuevaSolicitud: SolicitudPrueba = {
-      id: `SOL-${201 + solicitudesPrueba.length}`,
-      nombre: payload.nombre,
-      correo: payload.correo,
-      categoria: payload.categoria,
-      mensaje: payload.mensaje,
-      estado: "Pendiente",
-    };
-
-    setSolicitudesPrueba((prev) => [nuevaSolicitud, ...prev]);
-    setNombre("");
-    setCorreo("");
-    setTipoConsulta("Problema con mi cuenta");
-    setMensaje("");
-
-    setConfirmacion(
-      "¡Consulta registrada correctamente! Ya puedes verla en Mis solicitudes."
-    );
   }
 
   return (
@@ -461,28 +407,7 @@ export default function CentroAyudaPage() {
           </form>
         </div>
 
-        <div className="ayuda-pruebas">
-          <h3>Solicitudes de prueba registradas</h3>
-          <p>
-            Datos de ejemplo para validar el registro y visualización de
-            consultas en la vista.
-          </p>
-          <div className="ayuda-pruebas-grid">
-            {solicitudesPrueba.map((item) => (
-              <article key={item.id} className="ayuda-prueba-card">
-                <div className="ayuda-prueba-top">
-                  <span>
-                    {item.id} · {item.categoria}
-                  </span>
-                  <span className="ayuda-prueba-estado">{item.estado}</span>
-                </div>
-                <h4>{item.nombre}</h4>
-                <p>{item.mensaje}</p>
-                <small>{item.correo}</small>
-              </article>
-            ))}
-          </div>
-        </div>
+
       </div>
     </section>
   );
