@@ -27,7 +27,7 @@ function SiteFooter() {
             <li><NavLink to="/mi-perfil">Mi perfil</NavLink></li>
             <li><NavLink to="/administrar-publicaciones">Administrar publicaciones</NavLink></li>
             <li><NavLink to="/centro-ayuda">Centro de ayuda</NavLink></li>
-            <li><NavLink to="/comparar-alojamientos">Comparar alojamientos</NavLink></li>
+            <li><a href="/comparar-alojamientos/">Comparar alojamientos</a></li>
             <li><NavLink to="/mis-solicitudes">Mis solicitudes</NavLink></li>
           </ul>
         </div>
