@@ -61,6 +61,10 @@ beforeEach(() => {
 
       solicitudes.push({ url, metodo, cuerpo });
 
+      if (url === "/api/auth/sesion" && metodo === "GET") {
+        return respuestaJson({ usuario: null });
+      }
+
       if (url === "/api/alojamientos/mios" && metodo === "GET") {
         return respuestaJson(publicacionesServidor);
       }
@@ -131,8 +135,12 @@ describe("Administrar publicaciones conectada con Express", () => {
       })
     ).toHaveAttribute("src", "/uploads/habitacion-1.avif");
 
-    expect(solicitudes[0].url).toBe("/api/alojamientos/mios");
-    expect(solicitudes[0].metodo).toBe("GET");
+    const solicitudPublicaciones = solicitudes.find(
+      solicitud => solicitud.url === "/api/alojamientos/mios"
+    );
+
+    expect(solicitudPublicaciones?.url).toBe("/api/alojamientos/mios");
+    expect(solicitudPublicaciones?.metodo).toBe("GET");
   });
 
   it("busca publicaciones por texto y filtra por estado", async () => {

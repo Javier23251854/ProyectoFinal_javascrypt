@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 
 import {
   createReadStream,
@@ -5,7 +6,7 @@ import {
   statSync,
 } from 'node:fs';
 
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,6 +25,14 @@ const react = resolve(
   'SpaceGo-React/dist'
 );
 
+const vue = resolve(
+  raiz,
+  'Migracion_Tecnologias/Integrante_1_Mi_Perfil_Vue/dist'
+);
+
+const next = resolve(raiz, 'Migracion_Tecnologias/Integrante_3_Centro_Ayuda_Next');
+const puertoNext = 3003;
+
 const nuxt = resolve(
   raiz,
   'Migracion_Tecnologias/Integrante_4_Comparar_Alojamientos_Nuxt/.output/public'
@@ -35,9 +44,7 @@ const uploads = resolve(
 );
 
 const rutasReact = new Set([
-  '/mi-perfil',
   '/administrar-publicaciones',
-  '/centro-ayuda',
   '/mis-solicitudes',
 ]);
 
@@ -130,6 +137,53 @@ export async function crearServidor({
 
       const ruta = decodeURIComponent(url.pathname);
 
+      // Favicon exclusivo de Next.js.
+      if (ruta === '/centro-ayuda/favicon.ico') {
+        if (servirArchivo(req, res, next, 'src/app/favicon-next.ico')) {
+          return;
+        }
+
+        res.writeHead(404).end('Favicon de Next.js no encontrado.');
+        return;
+      }
+
+      // Centro de ayuda desarrollado con Next.js.
+      if (
+        ruta === '/centro-ayuda' ||
+        ruta.startsWith('/centro-ayuda/') ||
+        ruta.startsWith('/_next/')
+      ) {
+        const solicitudNext = httpRequest({
+          hostname: '127.0.0.1',
+          port: puertoNext,
+          path: req.url,
+          method: req.method,
+          headers: {
+            ...req.headers,
+            host: `127.0.0.1:${puertoNext}`,
+          },
+        }, (respuestaNext) => {
+          res.writeHead(
+            respuestaNext.statusCode ?? 502,
+            respuestaNext.headers
+          );
+          respuestaNext.pipe(res);
+        });
+
+        solicitudNext.on('error', () => {
+          if (!res.headersSent) {
+            res.writeHead(502, {
+              'Content-Type': 'text/plain; charset=utf-8',
+            }).end('El Centro de ayuda no está disponible.');
+          } else {
+            res.destroy();
+          }
+        });
+
+        req.pipe(solicitudNext);
+        return;
+      }
+
       // Imágenes subidas por los usuarios.
       if (ruta.startsWith('/uploads/')) {
         const encontrada = servirArchivo(
@@ -145,6 +199,31 @@ export async function crearServidor({
         if (encontrada) return;
 
         res.writeHead(404).end('Imagen no encontrada.');
+        return;
+      }
+
+      // Aplicación Vue de Mi perfil.
+      if (ruta === '/mi-perfil') {
+        res.writeHead(308, {
+          Location: '/mi-perfil/',
+        }).end();
+
+        return;
+      }
+
+      if (ruta.startsWith('/mi-perfil/')) {
+        const recurso = ruta.slice('/mi-perfil/'.length);
+        const archivo = recurso || 'index.html';
+
+        if (servirArchivo(req, res, vue, archivo)) {
+          return;
+        }
+
+        if (!extname(archivo) && servirArchivo(req, res, vue, 'index.html')) {
+          return;
+        }
+
+        res.writeHead(404).end('Recurso de Mi perfil no encontrado.');
         return;
       }
 
@@ -246,27 +325,87 @@ if (
   process.argv[1] &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  if (
-    ![angular, react, nuxt].every(
+  const compilacionesListas =
+    [angular, react, vue, nuxt].every(
       directorio => existsSync(resolve(directorio, 'index.html'))
-    )
-  ) {
-    console.error(
-      'Compila Angular, React y Nuxt primero con npm run preparar.'
-    );
+    ) &&
+    existsSync(resolve(next, '.next', 'BUILD_ID')) &&
+    existsSync(resolve(next, 'node_modules', 'next', 'dist', 'bin', 'next'));
 
+  if (!compilacionesListas) {
+    console.error(
+      'Compila Angular, React, Vue, Nuxt y Next.js primero.'
+    );
     process.exitCode = 1;
   } else {
     const port = Number(process.env.PORT ?? 3000);
 
-    const servidor = await crearServidor({
-      secure: process.env.COOKIE_SECURE === 'true',
+    const servidorNext = spawn(
+      process.execPath,
+      [
+        resolve(next, 'node_modules', 'next', 'dist', 'bin', 'next'),
+        'start',
+        '--hostname',
+        '127.0.0.1',
+        '--port',
+        String(puertoNext),
+      ],
+      {
+        cwd: next,
+        stdio: 'inherit',
+        env: process.env,
+      }
+    );
+
+    servidorNext.on('error', error => {
+      console.error('No se pudo iniciar Next.js:', error);
     });
 
-    servidor.listen(port, '127.0.0.1', () => {
-      console.log(
-        'SpaceGo disponible en http://localhost:' + port
-      );
-    });
+    let nextListo = false;
+
+    for (let intento = 0; intento < 40; intento++) {
+      if (servidorNext.exitCode !== null) break;
+
+      try {
+        const respuesta = await fetch(
+          `http://127.0.0.1:${puertoNext}/centro-ayuda`
+        );
+
+        if (respuesta.ok) {
+          nextListo = true;
+          break;
+        }
+      } catch {
+        // Next.js todavía está iniciando.
+      }
+
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+
+    if (!nextListo) {
+      console.error('Next.js no respondió correctamente en el puerto ' + puertoNext);
+      servidorNext.kill();
+      process.exitCode = 1;
+    } else {
+      const servidor = await crearServidor({
+        secure: process.env.COOKIE_SECURE === 'true',
+      });
+
+      servidor.listen(port, '127.0.0.1', () => {
+        console.log(
+          'SpaceGo disponible en http://localhost:' + port
+        );
+      });
+
+      const cerrarServidores = () => {
+        servidor.close(() => {
+          servidorNext.kill();
+          process.exit(0);
+        });
+      };
+
+      process.once('SIGINT', cerrarServidores);
+      process.once('SIGTERM', cerrarServidores);
+    }
   }
 }

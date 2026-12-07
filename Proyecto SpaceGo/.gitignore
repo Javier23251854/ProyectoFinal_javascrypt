@@ -5,3 +5,10 @@
 **/.angular/cache/
 **/.nuxt/
 **/.output/
+
+/Migracion_Tecnologias/datos/
+**/*.bak
+**/*.backup
+**/tsconfig.tsbuildinfo
+**/.next/
+/Migracion_Tecnologias/Integrante_3_Centro_Ayuda_Next/Proyecto SpaceGo/
