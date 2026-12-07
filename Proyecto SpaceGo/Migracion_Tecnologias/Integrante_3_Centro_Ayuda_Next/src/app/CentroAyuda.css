@@ -4,7 +4,7 @@
 
 .ayuda-pagina {
   width: 100%;
-  min-height: 100vh;
+  min-height: auto;
   padding-bottom: 65px;
   background: #fafafa;
   color: #292929;

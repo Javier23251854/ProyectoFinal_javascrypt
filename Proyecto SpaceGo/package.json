@@ -6,10 +6,12 @@
   },
   "scripts": {
     "preparar-nuxt": "npm install --prefix Migracion_Tecnologias/Integrante_4_Comparar_Alojamientos_Nuxt",
-    "preparar": "npm ci --prefix SpaceGo-Angular && npm ci --prefix SpaceGo-React && npm run preparar-nuxt",
-    "build": "npm run build --prefix SpaceGo-Angular && npm run build --prefix SpaceGo-React && npm run generate --prefix Migracion_Tecnologias/Integrante_4_Comparar_Alojamientos_Nuxt",
+    "preparar": "npm ci --prefix SpaceGo-Angular && npm ci --prefix SpaceGo-React && npm run preparar-vue && npm run preparar-nuxt && npm run preparar-next",
+    "build": "npm run build --prefix SpaceGo-Angular && npm run build --prefix SpaceGo-React && npm run build --prefix Migracion_Tecnologias/Integrante_1_Mi_Perfil_Vue && npm run generate --prefix Migracion_Tecnologias/Integrante_4_Comparar_Alojamientos_Nuxt && npm run build --prefix Migracion_Tecnologias/Integrante_3_Centro_Ayuda_Next",
     "prestart": "npm run build",
     "start": "node servidor/index.mjs",
-    "test": "node --test servidor/api.test.mjs"
+    "test": "node --test servidor/api.test.mjs",
+    "preparar-next": "npm ci --prefix Migracion_Tecnologias/Integrante_3_Centro_Ayuda_Next",
+    "preparar-vue": "npm ci --prefix Migracion_Tecnologias/Integrante_1_Mi_Perfil_Vue"
   }
 }

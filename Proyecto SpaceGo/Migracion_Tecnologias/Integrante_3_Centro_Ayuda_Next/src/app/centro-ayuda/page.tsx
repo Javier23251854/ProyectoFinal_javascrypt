@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
-import "./CentroAyuda.css";
+import "../CentroAyuda.css";
 
 type Pregunta = {
   id: number;
